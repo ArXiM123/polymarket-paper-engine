@@ -306,6 +306,25 @@ class StrategyTests(unittest.TestCase):
         self.assertAlmostEqual(state["accounts"][0]["equity"], 975 + 25 / .96 * .9)
 
 
+    def test_uma_description_and_tech_exclusions(self):
+        uma_m = market("uma", "Will X happen tomorrow?", prices=(.96, .04))
+        uma_m["description"] = "Resolved by a consensus of credible reporting or 50/50 split."
+        tech_m = market("tech", "Will OpenAI ship GPT-6 tomorrow?", prices=(.96, .04))
+        self.client.open_markets = [uma_m, tech_m]
+        self.client.books["uma-yes"] = book(.96, .97)
+        self.client.books["tech-yes"] = book(.96, .97)
+        result = scan_pocket1_tail(self.conn, self.client, NOW)
+        self.assertEqual(result["placed"], 0)
+        reasons = self.reasons()
+        self.assertEqual(reasons.get("UMA_DESCRIPTION_RISK"), 1)
+        self.assertEqual(reasons.get("TECH_EXCLUDED"), 1)
+        self.client.open_markets = [market("tech2", "Will Anthropic ship Claude 5?")]
+        self.client.wallets["w"] = [print_row("tech2", price=0.5, size=250, ts=NOW)]
+        p2 = scan_pocket2_unicorns(self.conn, self.client, {"w": "UNICORN"}, NOW, 1200)
+        self.assertEqual(p2["placed"], 0)
+        self.assertEqual(self.reasons().get("TECH_EXCLUDED"), 2)
+
+
 class CliTests(unittest.TestCase):
     @patch("engine.notify")
     @patch("engine.CLOBClient")

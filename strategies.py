@@ -11,8 +11,9 @@ import math
 from pathlib import Path
 from urllib.error import URLError
 
-from classifiers import (SPORT, classify_category, fix_mojibake, get_correlation_group,
-                         has_binary_release_risk, is_updown_market, parse_iso_to_unix)
+from classifiers import (SPORT, TECH, audit_resolution_description, classify_category,
+                         fix_mojibake, get_correlation_group, has_binary_release_risk,
+                         is_updown_market, parse_iso_to_unix)
 from clob_client import get_maker_bid_price, number, parse_book, simulate_taker_buy
 import config as cfg
 import storage as db
@@ -249,9 +250,16 @@ def scan_pocket1_tail(conn, client, now, dry_run=False) -> dict:
             continue
         if info["category"] == SPORT or is_updown_market(title, slug):
             continue
+        if cfg.P1_SKIP_TECH and info["category"] == TECH:
+            reject(conn, now, pocket, info, stats, "TECH_EXCLUDED")
+            continue
         risk = has_binary_release_risk(title, slug)
         if risk:
             reject(conn, now, pocket, info, stats, "BINARY_RELEASE_RISK", risk)
+            continue
+        uma_risk = audit_resolution_description(market.get("description") or "")
+        if uma_risk:
+            reject(conn, now, pocket, info, stats, "UMA_DESCRIPTION_RISK", uma_risk)
             continue
         prices = sequence(market.get("outcomePrices"))
         tokens = sequence(market.get("clobTokenIds"))
@@ -332,6 +340,8 @@ def metadata_rejection(market, info, signal, now):
         return "END_WINDOW"
     if info["category"] == SPORT:
         return "SPORT"
+    if cfg.P2_SKIP_TECH and info["category"] == TECH:
+        return "TECH_EXCLUDED"
     if is_updown_market(info["title"], info["event_slug"]):
         return "UPDOWN"
     if number(market.get("volumeNum"), 0) < cfg.P2_MIN_VOL:

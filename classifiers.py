@@ -119,3 +119,21 @@ def has_binary_release_risk(title: str, event_slug: str) -> str | None:
     text = re.sub(r"[-_\s]+", " ", f"{title} {event_slug}".lower())
     match = BINARY_RELEASE_RE.search(text)
     return match.group() if match else None
+
+
+UMA_RISK_RE = re.compile(
+    r"consensus of credible (?:reporting|sources)|"
+    r"\b50[- /]50\b|resolves? to 50%|"
+    r"sole discretion|"
+    r"\bde facto\b|military offensive|intended to establish control|"
+    r"definitively states"
+)
+
+
+def audit_resolution_description(description: str) -> str | None:
+    """Flag subjective or 50/50 UMA Oracle resolution clauses dangerous for tail Maker bids."""
+    if not isinstance(description, str) or not description.strip():
+        return None
+    text = re.sub(r"\s+", " ", description.lower())
+    match = UMA_RISK_RE.search(text)
+    return match.group() if match else None
