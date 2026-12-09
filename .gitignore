@@ -5,3 +5,5 @@ __pycache__/
 data/*.db-wal
 data/*.db-shm
 data/*.db-journal
+data/watchdog_state.json
+reports/
