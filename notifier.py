@@ -1,12 +1,50 @@
 """Optional best-effort Telegram delivery."""
 
 import html
+import http.client
 import json
 import logging
 import os
-from urllib.request import Request, urlopen
+import socket
+from urllib.request import HTTPSHandler, Request, build_opener
 
 LOG = logging.getLogger(__name__)
+
+
+class _IPv4HTTPSConnection(http.client.HTTPSConnection):
+    """Prefer IPv4 so broken mobile/Android IPv6 routes do not stall Telegram delivery."""
+
+    def connect(self):
+        if self._tunnel_host:
+            super().connect()
+            return
+        err = None
+        for af, socktype, proto, _, sa in socket.getaddrinfo(
+                self.host, self.port, socket.AF_INET, socket.SOCK_STREAM):
+            sock = None
+            try:
+                sock = socket.socket(af, socktype, proto)
+                sock.settimeout(self.timeout)
+                sock.connect(sa)
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                return
+            except OSError as exc:
+                err = exc
+                if sock is not None:
+                    sock.close()
+        raise err or OSError("IPv4 connection failed")
+
+
+class _IPv4HTTPSHandler(HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_IPv4HTTPSConnection, req, context=self._context)
+
+
+_OPENER = build_opener(_IPv4HTTPSHandler())
+
+
+def urlopen(request, timeout=15):
+    return _OPENER.open(request, timeout=timeout)
 
 
 def message_line(event):
