@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+*.tmp
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
