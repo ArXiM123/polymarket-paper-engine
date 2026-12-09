@@ -231,8 +231,8 @@ class StrategyTests(unittest.TestCase):
     def test_bursts_weighting_filters_and_priority_with_cluster_dedup(self):
         self.client.open_markets = [market("a", slug="same"), market("b", slug="same")]
         self.client.wallets = {
-            "a-pro": [print_row("a", size=250)],
-            "z-both": [print_row("b", price=.4, size=100), print_row("b", price=.6, size=100, ts=NOW-900),
+            "a-pro": [print_row("a", size=700)],
+            "z-both": [print_row("b", price=.4, size=300), print_row("b", price=.6, size=300, ts=NOW-900),
                        print_row("b", price=.2, size=1000, ts=NOW-1100),
                        print_row("b", price=.2, size=1000, side="SELL"),
                        print_row("b", price=.2, size=1000, ts=NOW+1)],
@@ -250,7 +250,7 @@ class StrategyTests(unittest.TestCase):
 
     def test_sport_and_slippage_rejections(self):
         self.client.open_markets = [market("sport", "NBA playoffs"), market("slip"), market("edge")]
-        self.client.wallets["w"] = [print_row(cid, size=250) for cid in ("sport", "slip", "edge")]
+        self.client.wallets["w"] = [print_row(cid, size=700) for cid in ("sport", "slip", "edge")]
         self.client.books["slip-yes"] = book(.54, .5401)
         self.client.books["edge-yes"] = book(.53, .54)
         result = scan_pocket2_unicorns(self.conn, self.client, {"w": "UNICORN"}, NOW, 300)
@@ -260,7 +260,7 @@ class StrategyTests(unittest.TestCase):
 
     def test_trade_burst_cannot_span_more_than_fifteen_minutes(self):
         self.client.open_markets = [market("m")]
-        self.client.wallets["w"] = [print_row(ts=NOW), print_row(ts=NOW-901)]
+        self.client.wallets["w"] = [print_row(size=350, ts=NOW), print_row(size=350, ts=NOW-901)]
         result = scan_pocket2_unicorns(self.conn, self.client, {"w": "PRO50"}, NOW, 1200)
         self.assertEqual(result["scanned"], 0)
 
@@ -319,10 +319,25 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(reasons.get("UMA_DESCRIPTION_RISK"), 1)
         self.assertEqual(reasons.get("TECH_EXCLUDED"), 1)
         self.client.open_markets = [market("tech2", "Will Anthropic ship Claude 5?")]
-        self.client.wallets["w"] = [print_row("tech2", price=0.5, size=250, ts=NOW)]
+        self.client.wallets["w"] = [print_row("tech2", price=0.5, size=700, ts=NOW)]
         p2 = scan_pocket2_unicorns(self.conn, self.client, {"w": "UNICORN"}, NOW, 1200)
         self.assertEqual(p2["placed"], 0)
         self.assertEqual(self.reasons().get("TECH_EXCLUDED"), 2)
+
+    def test_p2_variant_b_price_and_burst_filters(self):
+        self.client.open_markets = [market("small"), market("low"), market("high"), market("ok")]
+        self.client.books["low-yes"] = book(.13, .14)
+        self.client.books["high-yes"] = book(.80, .81)
+        self.client.books["ok-yes"] = book(.79, .80)
+        self.client.wallets["w"] = [
+            print_row("small", price=0.50, size=598, ts=NOW),   # $299 < $300
+            print_row("low", price=0.14, size=3000, ts=NOW),    # 0.14 < 0.15
+            print_row("high", price=0.81, size=500, ts=NOW),    # 0.81 > 0.80
+            print_row("ok", price=0.80, size=375, ts=NOW),      # $300 at 0.80 -> passes
+        ]
+        result = scan_pocket2_unicorns(self.conn, self.client, {"w": "PRO50"}, NOW, 300)
+        self.assertEqual(result["placed"], 1)
+        self.assertEqual(storage.list_orders(self.conn)[0]["condition_id"], "ok")
 
 
 class CliTests(unittest.TestCase):

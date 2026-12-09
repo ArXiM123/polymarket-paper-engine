@@ -417,7 +417,7 @@ def scan_pocket2_unicorns(conn, client, watchlist, now, max_signal_age_sec,
         if slippage > cfg.P2_MAX_SLIPPAGE_CENTS + 1e-10:
             reject(conn, now, pocket, info, stats, "SLIPPAGE", f"{slippage:.4f} cents", wallet)
             continue
-        if not 0.08 - 1e-12 <= vwap <= 0.92 + 1e-12:
+        if not cfg.P2_MIN_VWAP - 1e-12 <= vwap <= cfg.P2_MAX_VWAP + 1e-12:
             reject(conn, now, pocket, info, stats, "VWAP_RANGE", f"{vwap:.6f}", wallet)
             continue
         if fill["shares"] < (book["min_order_size"] or 0):
