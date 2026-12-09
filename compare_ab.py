@@ -10,12 +10,28 @@ from statistics import mean, median
 import sys
 import time
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from config import POCKET1, POCKET2, POCKETS
 from dashboard import STYLE, atomic_write, collect_state, num, table, utc
 
 FILLED = ("OPEN", "SETTLED")
+MAX_STATE_BYTES = 20 * 1024 * 1024
+
+
+class _HttpOnlyRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlsplit(newurl).scheme.lower() not in ("http", "https"):
+            raise ValueError("Blocked non-HTTP(S) redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = build_opener(_HttpOnlyRedirectHandler())
+
+
+def urlopen(request, timeout=15):
+    return _OPENER.open(request, timeout=timeout)
 
 
 def load_state(source, now=None):
@@ -24,7 +40,10 @@ def load_state(source, now=None):
         request = Request(source, headers={"User-Agent": "PolymarketABCompare/1.0"})
         try:
             with urlopen(request, timeout=15) as response:
-                state = json.load(response)
+                raw = response.read(MAX_STATE_BYTES + 1)
+                if len(raw) > MAX_STATE_BYTES:
+                    raise ValueError("Remote dashboard state exceeds size limit")
+                state = json.loads(raw.decode("utf-8-sig"))
         except HTTPError as error:
             error.close()
             raise
@@ -37,6 +56,8 @@ def load_state(source, now=None):
                 return collect_state(conn, int(time.time()) if now is None else now)
         if path.suffix.lower() != ".json":
             raise ValueError("Unsupported source")
+        if path.stat().st_size > MAX_STATE_BYTES:
+            raise ValueError("Local dashboard state exceeds size limit")
         with path.open(encoding="utf-8-sig") as handle:
             state = json.load(handle)
     if not isinstance(state, dict) or "generated_at" not in state:

@@ -8,9 +8,17 @@ walk-forward out-of-sample scoring -> export pro_30_edge5 + pro_50_profitable).
 import argparse
 from datetime import UTC, datetime, timedelta
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+
+_SENSITIVE_ENV_WORDS = ("TOKEN", "SECRET", "KEY", "PASS", "TELEGRAM", "LIVE_TRADING", "JURISDICTION")
+
+
+def sanitized_env():
+    return {k: v for k, v in os.environ.items()
+            if not any(word in k.upper() for word in _SENSITIVE_ENV_WORDS)}
 
 
 def build_windows(days: int, count: int) -> list[tuple[str, str]]:
@@ -115,10 +123,11 @@ def main(argv=None):
     for path in (seed_db, pro_db):
         if path.exists():
             path.unlink()
+    child_env = sanitized_env()
     for cmd in cmds:
         print("RUN:", " ".join(cmd), flush=True)
-        res = subprocess.run(cmd, cwd=str(bt))
-        if res.returncode != 0 and "collect_pro_wallets.py" not in cmd[1]:
+        res = subprocess.run(cmd, cwd=str(bt), env=child_env)
+        if res.returncode != 0:
             return res.returncode
 
     n_u, n_p = export_watchlist(rep_dir / "a_pro_results.json", args.out,

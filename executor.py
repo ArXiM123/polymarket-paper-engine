@@ -434,7 +434,7 @@ class ExecutionEngine:
             return self._result(order_id, duplicate=True)
         if reason:
             if reason == "DAILY_LOSS_CAP":
-                self._notify_halt()
+                self.emergency_halt(reason, now)
             return self._refused(reason)
 
         # The committed reservation survives a crash. Holding the write lock during
@@ -553,7 +553,6 @@ class ExecutionEngine:
             row = self._row(order_id)
             if row is None or row["state"] not in _ACTIVE or not row["exchange_order_id"]:
                 return row
-            self._guard()
             _audit(self.conn, now, "CANCEL_REQUESTED", order_id, reason)
             try:
                 snapshot = self.adapter.cancel_order(row["exchange_order_id"])
@@ -570,13 +569,16 @@ class ExecutionEngine:
         """).fetchall()
         results = []
         for row in rows:
-            book = books_by_token.get(row["token_id"]) or {}
+            if row["expires_at"] is not None and now >= row["expires_at"]:
+                results.append(self._cancel(row["client_order_id"], now, "TTL_EXPIRED"))
+                continue
+            book = books_by_token.get(row["token_id"])
+            if not isinstance(book, dict):
+                continue
             bid = _book_price(book.get("best_bid"))
             ask = _book_price(book.get("best_ask"))
             limit = row["limit_price"]
-            if row["expires_at"] is not None and now >= row["expires_at"]:
-                reason = "TTL_EXPIRED"
-            elif bid is not None and bid > limit + runaway_cents / 100.0 + 1e-12:
+            if bid is not None and bid > limit + runaway_cents / 100.0 + 1e-12:
                 reason = "RUNAWAY_BID"
             elif ask is not None and ask < limit - crash_cents / 100.0 - 1e-12:
                 reason = "ADVERSE_CRASH_GUARD"
@@ -605,11 +607,10 @@ class ExecutionEngine:
         self._notify_halt()
 
     def emergency_halt(self, reason, now):
-        """Halt first, then attempt all cancellations, including exchange-only orders."""
+        """Halt first, then attempt all cancellations (cancel-only always allowed)."""
         with _write(self.conn):
             self._set_halt(reason, now)
         try:
-            self._guard()
             results = []
             rows = self.conn.execute("""
                 SELECT client_order_id, exchange_order_id FROM exec_intents
@@ -625,14 +626,15 @@ class ExecutionEngine:
                     _audit(self.conn, now, "OPEN_ORDERS_LOOKUP_UNCERTAIN")
                 return results
             for snapshot in open_orders:
-                if not snapshot.exchange_order_id or snapshot.exchange_order_id in attempted:
+                ex_id = getattr(snapshot, "exchange_order_id", None)
+                cid = getattr(snapshot, "client_order_id", None)
+                if not isinstance(ex_id, str) or not ex_id or ex_id in attempted:
                     continue
-                attempted.add(snapshot.exchange_order_id)
+                attempted.add(ex_id)
                 with _write(self.conn):
-                    row = self._row(snapshot.client_order_id)
-                    self._guard()
+                    row = self._row(cid) if isinstance(cid, str) else None
                     try:
-                        outcome = self.adapter.cancel_order(snapshot.exchange_order_id)
+                        outcome = self.adapter.cancel_order(ex_id)
                     except Exception:
                         _audit(self.conn, now, "EMERGENCY_CANCEL_UNCERTAIN",
                                row["client_order_id"] if row else None)
