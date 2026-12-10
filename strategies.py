@@ -13,7 +13,7 @@ from urllib.error import URLError
 
 from classifiers import (SPORT, TECH, audit_resolution_description, classify_category,
                          fix_mojibake, get_correlation_group, has_binary_release_risk,
-                         is_updown_market, parse_iso_to_unix)
+                         is_updown_market, is_weather_market, parse_iso_to_unix)
 from clob_client import get_maker_bid_price, number, parse_book, simulate_taker_buy
 import config as cfg
 import storage as db
@@ -252,6 +252,9 @@ def scan_pocket1_tail(conn, client, now, dry_run=False) -> dict:
             continue
         if cfg.P1_SKIP_TECH and info["category"] == TECH:
             reject(conn, now, pocket, info, stats, "TECH_EXCLUDED")
+            continue
+        if cfg.P1_SKIP_WEATHER and is_weather_market(title, slug):
+            reject(conn, now, pocket, info, stats, "WEATHER_EXCLUDED")
             continue
         risk = has_binary_release_risk(title, slug)
         if risk:

@@ -2,7 +2,7 @@ name: Paper trading engine
 
 on:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions: {}

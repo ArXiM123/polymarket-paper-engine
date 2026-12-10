@@ -54,10 +54,23 @@ def classify_category(title: str, event_slug: str) -> str:
         return POLITICS
     if re.search(
         r"\b(?:ai|openai|chatgpt|gpt|anthropic|claude|gemini|deepseek|"
-        r"nvidia|apple|google|microsoft|spacex|robotics|technology|tech)\b", text
+        r"nvidia|apple|google|microsoft|spacex|robotics|technology|tech|"
+        r"h100|h200|b200|gb200|gpu|ornn|semiconductor|llm)\b", text
     ):
         return TECH
     return OTHER
+
+
+WEATHER_RE = re.compile(
+    r"\b(?:highest temperature|lowest temperature|temperature in|"
+    r"rainfall|snowfall|precipitation|inches of (?:rain|snow)|"
+    r"hurricane|typhoon|cyclone|tropical storm|weather)\b|°\s*[cf]\b"
+)
+
+
+def is_weather_market(title: str, event_slug: str) -> bool:
+    text = re.sub(r"[-_\s]+", " ", f"{title} {event_slug}".lower())
+    return bool(WEATHER_RE.search(text))
 
 
 def is_updown_market(title: str, event_slug: str) -> bool:

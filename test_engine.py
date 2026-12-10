@@ -339,6 +339,28 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(result["placed"], 1)
         self.assertEqual(storage.list_orders(self.conn)[0]["condition_id"], "ok")
 
+    def test_p1_weather_excluded_and_gpu_tech_excluded_while_p2_weather_allowed(self):
+        wx_p1 = market("wx1", "Will the highest temperature in Hong Kong be 24°C on December 10?",
+                       slug="highest-temperature-in-hong-kong-on-december-10-2026", prices=(.96, .04))
+        self.client.open_markets = [wx_p1]
+        self.client.books["wx1-yes"] = book(.96, .97)
+        p1 = scan_pocket1_tail(self.conn, self.client, NOW)
+        self.assertEqual(p1["placed"], 0)
+        self.assertEqual(self.reasons().get("WEATHER_EXCLUDED"), 1)
+
+        gpu_p2 = market("gpu", "Will the average Ornn H100 rental price in December be > $2?")
+        wx_p2 = market("wx2", "Will the highest temperature in London be 12°C on December 10?",
+                       slug="highest-temperature-in-london-on-december-10-2026")
+        self.client.open_markets = [gpu_p2, wx_p2]
+        self.client.wallets["w"] = [
+            print_row("gpu", price=0.5, size=700, ts=NOW),
+            print_row("wx2", price=0.5, size=700, ts=NOW),
+        ]
+        p2 = scan_pocket2_unicorns(self.conn, self.client, {"w": "UNICORN+PRO50"}, NOW, 300)
+        self.assertEqual(p2["placed"], 1)
+        self.assertEqual(storage.list_orders(self.conn)[0]["condition_id"], "wx2")
+        self.assertEqual(self.reasons().get("TECH_EXCLUDED"), 1)
+
 
 class CliTests(unittest.TestCase):
     @patch("engine.notify")
